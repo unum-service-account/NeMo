@@ -17,7 +17,6 @@ import functools
 import json
 import logging
 import os
-import pickle
 import shutil
 from io import BytesIO
 from pathlib import Path
@@ -60,8 +59,9 @@ def load_extra_state_from_bytes(val: Optional[Union[torch.Tensor, BytesIO]]) -> 
         if val.numel() == 0:
             return None
 
-        val = val.detach().numpy(force=True).tobytes()
-        return pickle.loads(val)
+        val_bytes = val.detach().numpy(force=True).tobytes()
+        val_io = BytesIO(val_bytes)
+        return torch.load(val_io, weights_only=True)
 
     val.seek(0)
     return torch.load(val, weights_only=True)
