@@ -21,6 +21,7 @@ defaults:
 
 jobs:
   reformat_with_isort_and_black:
+    if: ${{ github.event.pull_request.head.repo.full_name == github.repository }}
     runs-on: ubuntu-latest
     permissions:
       # write permissions required to commit changes
