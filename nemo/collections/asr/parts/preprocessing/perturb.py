@@ -1017,6 +1017,18 @@ class TranscodePerturbation(Perturbation):
                         f"TranscodePerturbation with {codec} isnot supported. Only {codecs} are supported"
                     )
 
+    def _run_sox_pipeline(self, first_cmd: List[str], second_cmd: List[str]) -> None:
+        """Stream audio between two sox commands without invoking a shell."""
+        with subprocess.Popen(first_cmd, stdout=subprocess.PIPE) as first_proc:
+            try:
+                subprocess.run(second_cmd, stdin=first_proc.stdout, check=True)
+            finally:
+                if first_proc.stdout:
+                    first_proc.stdout.close()
+                first_proc.wait()
+            if first_proc.returncode:
+                raise subprocess.CalledProcessError(first_proc.returncode, first_cmd)
+
     def perturb(self, data):
         max_level = np.max(np.abs(data._samples))
         if max_level > 0.8:
@@ -1032,23 +1044,36 @@ class TranscodePerturbation(Perturbation):
             transcoded_f = NamedTemporaryFile(suffix="_amr.wav")
             rates = list(range(0, 4))
             rate = rates[random.randint(0, len(rates) - 1)]
-            _ = subprocess.check_output(
-                f"sox {orig_f.name} -V0 -C {rate} -t amr-nb - | sox -t amr-nb - -V0 -b 16 -r 16000 {transcoded_f.name}",
-                shell=True,
-            )
+            encode_cmd = ["sox", orig_f.name, "-V0", "-C", str(rate), "-t", "amr-nb", "-"]
+            decode_cmd = ["sox", "-t", "amr-nb", "-", "-V0", "-b", "16", "-r", "16000", transcoded_f.name]
+            self._run_sox_pipeline(encode_cmd, decode_cmd)
         elif self._codecs[codec_ind] == "ogg":
             transcoded_f = NamedTemporaryFile(suffix="_ogg.wav")
             rates = list(range(-1, 8))
             rate = rates[random.randint(0, len(rates) - 1)]
-            _ = subprocess.check_output(
-                f"sox {orig_f.name} -V0 -C {rate} -t ogg - | sox -t ogg - -V0 -b 16 -r 16000 {transcoded_f.name}",
-                shell=True,
-            )
+            encode_cmd = ["sox", orig_f.name, "-V0", "-C", str(rate), "-t", "ogg", "-"]
+            decode_cmd = ["sox", "-t", "ogg", "-", "-V0", "-b", "16", "-r", "16000", transcoded_f.name]
+            self._run_sox_pipeline(encode_cmd, decode_cmd)
         elif self._codecs[codec_ind] == "g711":
             transcoded_f = NamedTemporaryFile(suffix="_g711.wav")
-            _ = subprocess.check_output(
-                f"sox {orig_f.name} -V0  -r 8000 -c 1 -e a-law {transcoded_f.name} lowpass 3400 highpass 300",
-                shell=True,
+            subprocess.run(
+                [
+                    "sox",
+                    orig_f.name,
+                    "-V0",
+                    "-r",
+                    "8000",
+                    "-c",
+                    "1",
+                    "-e",
+                    "a-law",
+                    transcoded_f.name,
+                    "lowpass",
+                    "3400",
+                    "highpass",
+                    "300",
+                ],
+                check=True,
             )
 
         new_data = AudioSegment.from_file(transcoded_f.name, target_sr=16000)
