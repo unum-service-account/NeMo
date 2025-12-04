@@ -54,13 +54,24 @@ def __maybe_download_file(source_url, destination_path):
         tmp_file_path.rename(destination_path)
 
 
+def __safe_extract(tar: tarfile.TarFile, destination: str):
+    """Extract tar members ensuring they stay within destination and are not links."""
+    destination = os.path.realpath(destination)
+    for member in tar.getmembers():
+        member_path = os.path.realpath(os.path.join(destination, member.name))
+        if os.path.commonpath([destination, member_path]) != destination:
+            raise RuntimeError(f"Potential path traversal in member: {member.name}")
+        if member.issym() or member.islnk():
+            raise RuntimeError(f"Refusing to extract symbolic link: {member.name}")
+        tar.extract(member, destination)
+
+
 def __extract_file(filepath, data_dir):
     try:
-        tar = tarfile.open(filepath)
-        tar.extractall(data_dir)
-        tar.close()
-    except Exception:
-        print(f"Error while extracting {filepath}. Already extracted?")
+        with tarfile.open(filepath) as tar:
+            __safe_extract(tar, data_dir)
+    except Exception as exc:
+        print(f"Error while extracting {filepath}: {exc}. Already extracted?")
 
 
 def __process_transcript(file_path: str):
