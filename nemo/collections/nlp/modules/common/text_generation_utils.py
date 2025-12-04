@@ -17,8 +17,8 @@
 
 """Utilities for generating text."""
 
+import json
 import os
-import pickle
 import re
 from collections.abc import Iterable
 from functools import partial
@@ -391,8 +391,9 @@ def send_generate_info(
     torch.distributed.broadcast(context_tokens_tensor, src, model_parallel_group)
 
     # send end strings
+    serialized_end_strings = json.dumps(end_strings).encode('utf-8')
     string_tensor = torch.as_tensor(
-        np.frombuffer(pickle.dumps(end_strings), dtype=np.int8), device=torch.cuda.current_device()
+        np.frombuffer(serialized_end_strings, dtype=np.int8), device=torch.cuda.current_device()
     )
     size = torch.as_tensor([string_tensor.size(0)], device=torch.cuda.current_device(), dtype=torch.int64)
     torch.distributed.broadcast(size, src, model_parallel_group)
@@ -433,8 +434,8 @@ def receive_generate_info():
 
     string_tensor = torch.empty(array_size[0], dtype=torch.int8, device=torch.cuda.current_device())
     torch.distributed.broadcast(string_tensor, src, model_parallel_group)
-    bytes = string_tensor.cpu().numpy().tobytes()
-    end_strings = pickle.loads(bytes)
+    end_strings_bytes = string_tensor.cpu().numpy().tobytes()
+    end_strings = json.loads(end_strings_bytes.decode('utf-8'))
 
     return (
         context_length_tensor,
