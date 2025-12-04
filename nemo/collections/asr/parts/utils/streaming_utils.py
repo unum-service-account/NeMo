@@ -801,7 +801,9 @@ class FrameBatchASR:
         self.prev_char = ''
         self.unmerged = []
         self.data_layer = AudioBuffersDataLayer()
-        self.data_loader = DataLoader(self.data_layer, batch_size=self.batch_size, collate_fn=speech_collate_fn)
+        self.data_loader = DataLoader(
+            self.data_layer, batch_size=self.batch_size, collate_fn=speech_collate_fn, pin_memory=True
+        )
         self.all_logits = []
         self.all_preds = []
         self.toks_unmerged = []
@@ -1093,7 +1095,7 @@ class BatchedFrameASRRNNT(FrameBatchASR):
 
         self.data_layer = [AudioBuffersDataLayer() for _ in range(self.batch_size)]
         self.data_loader = [
-            DataLoader(self.data_layer[idx], batch_size=1, collate_fn=speech_collate_fn)
+            DataLoader(self.data_layer[idx], batch_size=1, collate_fn=speech_collate_fn, pin_memory=True)
             for idx in range(self.batch_size)
         ]
 
