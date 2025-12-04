@@ -55,6 +55,18 @@ that an old checkpoint is removed even when the current save fails.
 To prevent this, this feature is meant to be used in conjunction with saving top k checkpoints. 
 
 
+Trusted S3 prefixes
+===================
+
+In addition to enabling asynchronous transfers, ``S3CheckpointIO`` enforces that every checkpoint read or
+write happens under a trusted S3 prefix.  By default it trusts the ``dirpath`` that was provided at
+initialization, but you can expand the allow list by passing ``trusted_s3_prefixes`` (a sequence of
+``s3://bucket/prefix`` strings) or by setting the ``NEMO_S3_TRUSTED_PREFIXES`` environment variable with a
+comma-separated list of prefixes.  Any attempt to read from or write to a checkpoint outside this allow list
+results in a ``PermissionError`` before the download occurs, preventing accidental execution of checkpoints
+stored in untrusted buckets.
+
+
 S3Utils and Dependencies
 ========================
 
