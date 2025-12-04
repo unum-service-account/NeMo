@@ -11,7 +11,7 @@ markdown2
 matplotlib>=3.3.2
 megatron_core
 multi-storage-client>=0.21.0
-nltk>=3.6.5
+nltk>=3.9.0
 numpy<2  # tensorstore has an implicit compiled dependency on numpy<2
 nvidia-modelopt==0.37.0
 nvidia-resiliency-ext>=0.3.0,<1.0.0; platform_system != 'Darwin'
