@@ -12,6 +12,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+import os
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -137,6 +138,15 @@ class TestMegatronStrategy:
     def test_process_dataloader(self):
         strategy = MegatronStrategy()
         strategy.process_dataloader(dataloader="test")
+
+    @patch('nemo.lightning.pytorch.strategies.megatron_strategy.torch.load')
+    def test_load_fsdp_dtensor_common_state_uses_safe_weights_only(self, mocked_load):
+        strategy = MegatronStrategy()
+        mocked_load.return_value = {"metadata": "ok"}
+
+        ckpt_dir = "/tmp/my_ckpt"
+        assert strategy._load_fsdp_dtensor_common_state(ckpt_dir) == {"metadata": "ok"}
+        mocked_load.assert_called_once_with(os.path.join(ckpt_dir, "common.pt"), weights_only=True)
 
     def test_on_test_end(self):
         strategy = MegatronStrategy()
