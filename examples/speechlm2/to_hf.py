@@ -47,7 +47,7 @@ def load_checkpoint(model: torch.nn.Module, checkpoint_path: str):
         load(state_dict, checkpoint_id=checkpoint_path)
         model.load_state_dict(state_dict["state_dict"])
     else:
-        ckpt_data = torch.load(checkpoint_path, map_location="cpu")
+        ckpt_data = torch.load(checkpoint_path, map_location="cpu", weights_only=True)
         model.load_state_dict(ckpt_data["state_dict"])
 
 
