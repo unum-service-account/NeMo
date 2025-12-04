@@ -343,7 +343,7 @@ class PyTorchSSMImporter(io.ModelConnector["MambaModel", MambaModel]):
         if source_dist_ckpt:
             source, dist_ckpt_args = dist_ckpt_handler(str(self))
         else:
-            source = torch.load(str(self), map_location='cpu')
+            source = self._safe_torch_load(str(self))
         if 'model' in source:
             source = source['model']
 
@@ -367,6 +367,19 @@ class PyTorchSSMImporter(io.ModelConnector["MambaModel", MambaModel]):
         del trainer, target
 
         return output_path
+
+    @staticmethod
+    def _safe_torch_load(path: str):
+        """
+        Load checkpoints using torch.load with safeguards that avoid arbitrary code execution.
+        """
+        try:
+            return torch.load(path, map_location='cpu', weights_only=True)
+        except TypeError as exc:
+            raise RuntimeError(
+                "Secure checkpoint import requires torch.load(..., weights_only=True). "
+                "Please use a PyTorch version that supports the weights_only parameter."
+            ) from exc
 
     def convert_state(self, source, target):
         """
