@@ -78,3 +78,21 @@ def test_remove_checkpoint(checkpoint_io, tmp_path):
     (path / "trainer.pt").touch()
     checkpoint_io.remove_checkpoint(path)
     assert not path.exists()
+
+
+def test_load_checkpoint_uses_weights_only(checkpoint_io, tmp_path, monkeypatch):
+    checkpoint = {'state_dict': {'layer.weight': torch.tensor([1.0])}}
+    path = tmp_path / "checkpoint"
+    checkpoint_io.save_checkpoint(checkpoint, path)
+
+    captured_kwargs = {}
+
+    def fake_torch_load(*args, **kwargs):
+        captured_kwargs.update(kwargs)
+        return {}
+
+    monkeypatch.setattr(torch, 'load', fake_torch_load)
+
+    checkpoint_io.load_checkpoint(path)
+
+    assert captured_kwargs.get('weights_only') is True

@@ -255,7 +255,7 @@ class HFCheckpointIO(CheckpointIO, IOMixin):
                 path / 'trainer.pt',
                 map_location='cpu',
                 mmap=True,
-                weights_only=False,
+                weights_only=True,
             )
 
         if self.adapter_only:
