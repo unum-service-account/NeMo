@@ -1689,7 +1689,9 @@ class TensorRTLLM(ITritonDeployable):
                     )
 
             with mw_path.open('rb') as mw_file:
-                weights = torch.load(mw_file)
+                # Avoid loading arbitrary pickle objects from untrusted .nemo archives.
+                # weights_only=True restricts deserialization to tensors/state dicts.
+                weights = torch.load(mw_file, map_location='cpu', weights_only=True)
 
             weights_found = True
             if "model.embedding.adapter_layer.ptuning_adapter.inference_table" in weights:
