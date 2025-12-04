@@ -64,9 +64,25 @@ def __maybe_download_file(destination: str, source: str):
 
 def extract_file(filepath: str, data_dir: str):
     try:
-        tar = tarfile.open(filepath)
-        tar.extractall(data_dir)
-        tar.close()
+        with tarfile.open(filepath) as tar:
+            abs_data_dir = os.path.abspath(data_dir)
+
+            def _is_within_directory(directory, target):
+                directory = os.path.abspath(directory)
+                target = os.path.abspath(target)
+                return os.path.commonpath([directory, target]) == directory
+
+            for member in tar.getmembers():
+                member_path = os.path.join(data_dir, member.name)
+                if not _is_within_directory(abs_data_dir, member_path):
+                    raise RuntimeError(f"Tar file member {member.name} would extract outside {data_dir}")
+
+                if member.issym() or member.islnk():
+                    link_target = os.path.join(os.path.dirname(member_path), member.linkname)
+                    if not _is_within_directory(abs_data_dir, link_target):
+                        raise RuntimeError(f"Tar file link {member.name} points outside {data_dir}")
+
+            tar.extractall(data_dir)
     except Exception:
         logging.info('Not extracting. Maybe already there?')
 
