@@ -58,7 +58,7 @@ class GPTModule(NeuralModule, Exportable):
             logging.warning(f'Path {restore_path} not found')
             return
 
-        pretrained_dict = torch.load(restore_path)
+        pretrained_dict = torch.load(restore_path, weights_only=True)
 
         # backward compatibility with NeMo0.11
         if "state_dict" in pretrained_dict.keys():
