@@ -18,9 +18,7 @@ import torch
 
 
 class ExternalFeatureLoader(object):
-    """Feature loader that load external features store in certain format.
-    Currently support pickle, npy and npz format.
-    """
+    """Feature loader that load external features stored in npy/npz formats."""
 
     def __init__(
         self,
@@ -40,8 +38,15 @@ class ExternalFeatureLoader(object):
             samples = torch.load(file_path, map_location="cpu").float().numpy()
             return samples
         else:
-            # load pickle/npy/npz file
-            samples = np.load(file_path, allow_pickle=True)
+            # load numpy array data without enabling pickle to avoid code execution
+            try:
+                samples = np.load(file_path, allow_pickle=False)
+            except ValueError as exc:
+                raise ValueError(
+                    "Failed to load external features without pickle support. "
+                    "Ensure the file contains plain numpy arrays (npy/npz) or "
+                    "convert pickled data to a safe format."
+                ) from exc
             return self._convert_samples_to_float32(samples)
             # TODO load other type of files such as kaldi io ark
 
