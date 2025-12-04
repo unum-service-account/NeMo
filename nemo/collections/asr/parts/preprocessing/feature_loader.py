@@ -11,10 +11,17 @@
 # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 # See the License for the specific language governing permissions and
 # limitations under the License.
+import inspect
 from typing import Optional
 
 import numpy as np
 import torch
+
+try:
+    _TORCH_LOAD_SUPPORTS_WEIGHTS_ONLY = "weights_only" in inspect.signature(torch.load).parameters
+except (TypeError, ValueError):
+    # Defensive default: older PyTorch versions may not expose inspectable signatures.
+    _TORCH_LOAD_SUPPORTS_WEIGHTS_ONLY = False
 
 
 class ExternalFeatureLoader(object):
@@ -37,8 +44,7 @@ class ExternalFeatureLoader(object):
         """
 
         if file_path.endswith(".pt") or file_path.endswith(".pth"):
-            samples = torch.load(file_path, map_location="cpu").float().numpy()
-            return samples
+            return self._load_pt_features(file_path)
         else:
             # load pickle/npy/npz file
             samples = np.load(file_path, allow_pickle=True)
@@ -65,6 +71,24 @@ class ExternalFeatureLoader(object):
         features = self.load_feature_from_file(file_path)
         features = self.process_segment(features)
         return features
+
+    @staticmethod
+    def _load_pt_features(file_path: str) -> np.ndarray:
+        """Safely loads torch serialized tensors, enforcing weight-only mode."""
+        if not _TORCH_LOAD_SUPPORTS_WEIGHTS_ONLY:
+            raise RuntimeError(
+                "Loading external '.pt'/'pth' feature files securely requires "
+                "a PyTorch version that supports `torch.load(..., weights_only=True)`. "
+                "Upgrade PyTorch or convert the features to npy/npz."
+            )
+
+        tensor = torch.load(file_path, map_location="cpu", weights_only=True)
+        if not isinstance(tensor, torch.Tensor):
+            raise TypeError(
+                "External feature files must serialize a single torch.Tensor object."
+            )
+
+        return tensor.float().numpy()
 
     def process_segment(self, feature_segment):
         """Processes the provided feature segment."""
