@@ -37,7 +37,7 @@ class ExternalFeatureLoader(object):
         """
 
         if file_path.endswith(".pt") or file_path.endswith(".pth"):
-            samples = torch.load(file_path, map_location="cpu").float().numpy()
+            samples = torch.load(file_path, map_location="cpu", weights_only=True).float().numpy()
             return samples
         else:
             # load pickle/npy/npz file

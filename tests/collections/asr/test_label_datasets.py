@@ -136,6 +136,30 @@ class TestASRDatasets:
             assert count == 2
 
     @pytest.mark.unit
+    def test_external_feature_loader_uses_safe_torch_load(self, tmp_path, monkeypatch):
+        calls = {}
+
+        def _fake_torch_load(*args, **kwargs):
+            calls['args'] = args
+            calls['kwargs'] = kwargs
+            # Return a tensor shaped like typical features
+            return torch.randn(10, 5)
+
+        monkeypatch.setattr(
+            "nemo.collections.asr.parts.preprocessing.feature_loader.torch.load", _fake_torch_load,
+        )
+
+        feature_path = tmp_path / "features.pt"
+        loader = ExternalFeatureLoader(augmentor=None)
+
+        # This should invoke our patched torch.load
+        features = loader.load_feature_from_file(str(feature_path))
+
+        assert calls['kwargs'].get('weights_only') is True
+        assert isinstance(features, np.ndarray)
+        assert features.dtype == np.float32
+
+    @pytest.mark.unit
     def test_audio_multilabel_dataset(self):
         with tempfile.TemporaryDirectory() as tmpdir:
             manifest_path = os.path.join(tmpdir, 'manifest_input.json')
