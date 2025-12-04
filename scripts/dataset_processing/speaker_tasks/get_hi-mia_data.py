@@ -102,11 +102,24 @@ def __extract_all_files(filepath: str, data_root: str, data_dir: str):
         logging.info("Skipping extracting. Data already there %s" % data_dir)
 
 
+def _safe_extractall(tar_file: tarfile.TarFile, destination: str):
+    """
+    Extract tar members while preventing path traversal outside destination.
+    """
+    abs_destination = os.path.abspath(destination)
+    for member in tar_file.getmembers():
+        member_path = os.path.abspath(os.path.join(destination, member.name))
+        if os.path.commonpath([abs_destination, member_path]) != abs_destination:
+            raise RuntimeError(
+                "Refusing to extract {} outside destination {}".format(member.name, destination)
+            )
+    tar_file.extractall(destination)
+
+
 def extract_file(filepath: str, data_dir: str):
     try:
-        tar = tarfile.open(filepath, encoding='utf-8')
-        tar.extractall(data_dir)
-        tar.close()
+        with tarfile.open(filepath, encoding="utf-8") as tar:
+            _safe_extractall(tar, data_dir)
     except Exception:
         logging.info("Not extracting. Maybe already there?")
 
