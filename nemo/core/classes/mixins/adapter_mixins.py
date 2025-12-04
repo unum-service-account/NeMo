@@ -20,7 +20,7 @@ from typing import Iterable, List, Optional, Set, Tuple, Union
 import torch
 import torch.nn as nn
 from hydra.utils import instantiate
-from omegaconf import DictConfig, OmegaConf, open_dict
+from omegaconf import DictConfig, ListConfig, OmegaConf, open_dict
 
 from nemo.utils import logging, model_utils
 
@@ -924,8 +924,8 @@ class AdapterModelPTMixin(AdapterModuleMixin):
 
                             output_dict[key].append(state_dict)
 
-        # Preserve the binary OmegaConf dictionary of the model's adapter config
-        output_dict['__cfg__'] = self.cfg.adapters
+        # Preserve the adapter config as a plain container to keep serialization safe
+        output_dict['__cfg__'] = OmegaConf.to_container(self.cfg.adapters, resolve=True)
 
         # Finally, save the adapter state dict(s).
         torch.save(output_dict, filepath)
@@ -959,8 +959,9 @@ class AdapterModelPTMixin(AdapterModuleMixin):
                 map_location = 'cpu'
 
         # Load the state dict and extract the internal config
-        state_dict = torch.load(filepath, map_location=map_location, weights_only=False)
-        config = state_dict.pop('__cfg__')
+        torch.serialization.add_safe_globals([DictConfig, ListConfig])
+        state_dict = torch.load(filepath, map_location=map_location, weights_only=True)
+        config = OmegaConf.create(state_dict.pop('__cfg__'))
 
         # Normalize the name to a list of names (exact match with the state dict)
         if isinstance(name, str):
