@@ -13,13 +13,14 @@
 # limitations under the License.
 
 import os
+import re
 import time
 from concurrent.futures import ProcessPoolExecutor
 from io import BytesIO
 from multiprocessing import get_start_method
 from pathlib import Path
 from tempfile import NamedTemporaryFile
-from typing import Any, Callable, Dict, Optional, Union
+from typing import Any, Callable, Dict, Iterable, List, Optional, Sequence, Tuple, Union
 
 import torch
 from lightning.fabric.plugins.io.checkpoint_io import CheckpointIO
@@ -34,6 +35,9 @@ from nemo.utils.s3_utils import (
 )
 
 
+TRUSTED_PREFIX_ENV = 'NEMO_S3_TRUSTED_PREFIXES'
+
+
 class S3CheckpointIO(CheckpointIO):
     """A custom S3CheckpointIO module that supports checkpoint reading/writing with s3 when filepath
     is a s3 url.
@@ -46,6 +50,7 @@ class S3CheckpointIO(CheckpointIO):
         max_read_concurrency=DEFAULT_MAX_READ_CONCURRENCY,
         max_write_concurrency=DEFAULT_MAX_WRITE_CONCURRENCY,
         async_checkpointing=False,
+        trusted_s3_prefixes: Optional[Sequence[str]] = None,
     ):
         """
         Initialize the transfer configuration with custom values.
@@ -63,6 +68,10 @@ class S3CheckpointIO(CheckpointIO):
             async_checkpointing (bool, optional): Uses a ProcessPoolExecutor to do the main saving logic.
                 This feature should be used with save_top_k as it's possible a previous checkpoint is removed while
                 the current checkpoint write fails.
+            trusted_s3_prefixes (Sequence[str], optional): Explicit allow list of S3 prefixes
+                (e.g. ``s3://bucket/path``) that checkpoints may be written to or read from.
+                Defaults to the provided ``dirpath`` when not supplied. Multiple prefixes can
+                also be configured via the ``NEMO_S3_TRUSTED_PREFIXES`` environment variable.
         """
         if not S3Utils.is_s3_url(dirpath):
             raise AssertionError(
@@ -73,6 +82,7 @@ class S3CheckpointIO(CheckpointIO):
         self.max_read_concurrency = max_read_concurrency
         self.max_write_concurrency = max_write_concurrency
         self._async_checkpointing = async_checkpointing
+        self._trusted_prefixes = self._build_trusted_prefixes(dirpath, trusted_s3_prefixes)
         '''
         When using shared memory, we create a temporary file to hold the checkpoint before uploading to S3. 
         This list will track those temporary files, and clean up any leaked files that are still around during teardown. 
@@ -103,6 +113,52 @@ class S3CheckpointIO(CheckpointIO):
     @property
     def async_checkpointing(self):
         return self._async_checkpointing
+
+    @staticmethod
+    def _build_trusted_prefixes(
+        dirpath: str, overrides: Optional[Sequence[str]]
+    ) -> Tuple[Tuple[str, str], ...]:
+        prefixes: Iterable[str]
+        if overrides:
+            prefixes = overrides
+        else:
+            env_value = os.getenv(TRUSTED_PREFIX_ENV)
+            if env_value:
+                prefixes = [p.strip() for p in env_value.split(',') if p.strip()]
+            else:
+                prefixes = [dirpath]
+        prefixes = [p for p in prefixes if p]
+        if not prefixes:
+            raise ValueError('Trusted S3 prefixes cannot be empty when using S3CheckpointIO.')
+        normalized: List[Tuple[str, str]] = []
+        for prefix in prefixes:
+            normalized.append(_normalize_s3_prefix(prefix))
+        return tuple(normalized)
+
+    def _ensure_trusted_path(self, path: Union[str, Path]) -> None:
+        path_str = str(path)
+        if not S3Utils.is_s3_url(path_str):
+            return
+        if not self._trusted_prefixes:
+            return
+        bucket, key = S3Utils.parse_s3_url(path_str)
+        if bucket is None:
+            raise ValueError(f'Invalid S3 url: {path}')
+        normalized_key = key or ''
+        for trusted_bucket, trusted_prefix in self._trusted_prefixes:
+            if bucket != trusted_bucket:
+                continue
+            if not trusted_prefix or normalized_key.startswith(trusted_prefix):
+                return
+        trusted_pretty = ', '.join(
+            [
+                f's3://{tbucket}/{tprefix}' if tprefix else f's3://{tbucket}'
+                for tbucket, tprefix in self._trusted_prefixes
+            ]
+        )
+        raise PermissionError(
+            f'Attempted to access checkpoint at {path_str}, which does not match trusted S3 prefixes: {trusted_pretty}'
+        )
 
     def _serialize_checkpoint_to_shm(self, checkpoint: Dict, path: str) -> str:
         """
@@ -169,6 +225,7 @@ class S3CheckpointIO(CheckpointIO):
     def save_checkpoint(
         self, checkpoint: Dict[str, Any], path: Union[str, Path], storage_options: Optional[Any] = None
     ) -> None:
+        self._ensure_trusted_path(path)
         # if we have a shared memory directory, we can serialize as a file to shared memory instead of as bytes.
         if os.path.exists(SHARED_MEM_DIR):
             localfile = self._serialize_checkpoint_to_shm(checkpoint, path)
@@ -202,6 +259,7 @@ class S3CheckpointIO(CheckpointIO):
     def load_checkpoint(
         self, path: Union[str, Path], map_location: Optional[Callable] = lambda storage, loc: storage
     ) -> Dict[str, Any]:
+        self._ensure_trusted_path(path)
         if os.path.exists(SHARED_MEM_DIR):
             with NamedTemporaryFile(dir=SHARED_MEM_DIR, delete=True) as tempfile:
                 logging.info(
@@ -222,6 +280,7 @@ class S3CheckpointIO(CheckpointIO):
         return checkpoint
 
     def remove_checkpoint(self, path: Union[str, Path]) -> None:
+        self._ensure_trusted_path(path)
         if S3Utils.is_s3_url(path):
             S3Utils.remove_object(path)
         else:
@@ -287,3 +346,18 @@ def _upload_bytes_to_s3(bytes, path, chunk_size_MB, max_write_concurrency):
 
 def dummy_func():
     time.sleep(0.01)
+
+
+def _normalize_s3_prefix(prefix: str) -> Tuple[str, str]:
+    bucket, key = S3Utils.parse_s3_url(prefix)
+    if bucket is None:
+        bucket_only_match = re.match(r"s3://([^/]+)/?$", prefix)
+        if bucket_only_match:
+            bucket = bucket_only_match.group(1)
+            key = ''
+    if not bucket:
+        raise ValueError(f'Expected an S3 url, but got: {prefix}')
+    normalized_key = key.rstrip('/')
+    if normalized_key:
+        normalized_key += '/'
+    return bucket, normalized_key
