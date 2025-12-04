@@ -12,7 +12,10 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+import builtins
 import dataclasses
+import importlib
+import io
 import json
 import pickle
 import re
@@ -38,6 +41,70 @@ from nemo.collections.vlm.qwen2vl.data.multimodal_tokens import (
 )
 from nemo.collections.vlm.qwen2vl.data.preloaded import find_pattern_indices, process_vision
 from nemo.utils import logging
+
+
+_PICKLE_ALLOWED_BUILTINS = {
+    "list",
+    "dict",
+    "set",
+    "frozenset",
+    "tuple",
+    "str",
+    "bytes",
+    "bytearray",
+    "int",
+    "float",
+    "bool",
+}
+
+_PICKLE_ALLOWED_MODULE_PREFIXES = {"numpy"}
+
+
+class _SafeMediaUnpickler(pickle.Unpickler):
+    """Restricted unpickler used for media data coming from potentially untrusted datasets.
+
+    Only basic builtin container/scalar types and numpy types are allowed.
+    This avoids constructing arbitrary objects that could execute code via
+    pickle's object-reconstruction protocol.
+    """
+
+    def find_class(self, module, name):
+        if module == "builtins" and name in _PICKLE_ALLOWED_BUILTINS:
+            return getattr(builtins, name)
+
+        top_level_module = module.split(".", 1)[0]
+        if top_level_module in _PICKLE_ALLOWED_MODULE_PREFIXES:
+            # Allow numpy and its submodules (e.g. ``numpy.core.multiarray``) so that
+            # arrays serialized in the dataset can be reconstructed while still
+            # preventing arbitrary module imports.
+            mod = importlib.import_module(module)
+            return getattr(mod, name)
+
+        raise pickle.UnpicklingError(
+            f"Global '{module}.{name}' is forbidden when deserializing media data for security reasons."
+        )
+
+
+def _safe_deserialize_media_field(data, field_name: str):
+    """Safely deserialize pickled image/video content.
+
+    The webdataset writer stores ``jpgs`` and ``videos`` fields as pickled numpy
+    arrays. These originate from user-provided datasets, so we must avoid
+    generic :func:`pickle.loads` on the raw bytes.
+    """
+    if data is None:
+        return None
+
+    # If the upstream pipeline has already decoded the field, return it as-is.
+    if not isinstance(data, (bytes, bytearray, memoryview)):
+        return data
+
+    # Convert to a BytesIO and use the restricted unpickler.
+    try:
+        return _SafeMediaUnpickler(io.BytesIO(bytes(data))).load()
+    except pickle.UnpicklingError as exc:
+        logging.error(f"Failed to safely deserialize '{field_name}' field: {exc}")
+        raise
 
 
 @dataclass
@@ -129,14 +196,14 @@ def cook_chatml_sample(sample: dict) -> ChatMLSample:
     """
     imgs = sample.get('jpgs', None)
     if imgs:
-        imgs = pickle.loads(imgs)
+        imgs = _safe_deserialize_media_field(imgs, 'jpgs')
         if isinstance(imgs, list) and len(imgs) > 0:
             imgs = [Image.fromarray(d) for d in imgs]
         else:
             imgs = None
     videos = sample.get('videos', None)
     if videos:
-        videos = pickle.loads(videos)
+        videos = _safe_deserialize_media_field(videos, 'videos')
         if isinstance(videos, list) and len(videos) > 0:
             videos = [[d for d in video] for video in videos]
         else:
