@@ -51,11 +51,35 @@ def __maybe_download_file(source_url, destination_path):
         tmp_file_path.rename(destination_path)
 
 
+def __safe_extractall(tar, destination):
+    """Extract tar members while preventing path traversal."""
+    dest_path = Path(destination).resolve()
+    members = tar.getmembers()
+    for member in members:
+        member_path = (dest_path / member.name).resolve(strict=False)
+        __ensure_within_directory(dest_path, member_path, member.name)
+
+        if member.issym():
+            link_target = (member_path.parent / member.linkname).resolve(strict=False)
+            __ensure_within_directory(dest_path, link_target, member.linkname)
+        elif member.islnk():
+            link_target = (dest_path / member.linkname).resolve(strict=False)
+            __ensure_within_directory(dest_path, link_target, member.linkname)
+
+    tar.extractall(destination, members=members)
+
+
+def __ensure_within_directory(directory, target, member_name):
+    try:
+        target.relative_to(directory)
+    except ValueError:
+        raise RuntimeError(f"Attempted path traversal in tar file member: {member_name}")
+
+
 def __extract_file(filepath, data_dir):
     try:
-        tar = tarfile.open(filepath)
-        tar.extractall(data_dir)
-        tar.close()
+        with tarfile.open(filepath) as tar:
+            __safe_extractall(tar, data_dir)
     except Exception:
         print(f"Error while extracting {filepath}. Already extracted?")
 
