@@ -102,7 +102,7 @@ def load_graph(graph_path: str) -> 'k2.Fsa':
     if os.path.exists(graph_path):
         errors = []
         try:
-            graph_dict = torch.load(graph_path, map_location="cpu")
+            graph_dict = torch.load(graph_path, map_location="cpu", weights_only=True)
             graph = k2.Fsa.from_dict(graph_dict)
             return graph
         except UnpicklingError as e:
