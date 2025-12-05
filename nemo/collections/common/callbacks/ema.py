@@ -135,9 +135,15 @@ class EMA(Callback):
                 return
             ema_path = ckpt_path.replace(ext, f'-EMA{ext}')
             if os.path.exists(ema_path):
-                ema_state_dict = torch.load(ema_path, map_location=torch.device('cpu'), weights_only=False)
+                ema_state_dict = torch.load(ema_path, map_location=torch.device('cpu'), weights_only=True)
 
-                checkpoint['optimizer_states'] = ema_state_dict['optimizer_states']
+                optimizer_states = ema_state_dict.get('optimizer_states')
+                if optimizer_states is None:
+                    raise MisconfigurationException(
+                        "Unable to restore EMA optimizer states securely because they were not found in the checkpoint."
+                    )
+
+                checkpoint['optimizer_states'] = optimizer_states
                 del ema_state_dict
                 rank_zero_info("EMA state has been restored.")
             else:
